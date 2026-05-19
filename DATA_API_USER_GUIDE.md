@@ -1,546 +1,419 @@
-# Aquaview Data API - User Guide
+# AQUAVIEW Data API — User Guide
 
-A practical guide to accessing oceanographic and environmental datasets through the Aquaview API.
+A practical guide to discovering and downloading oceanographic, satellite, model, and in-situ datasets through the AQUAVIEW catalog.
 
-**Base URL:** `https://service.aquaview.org`
+The AQUAVIEW catalog is exposed as a **STAC API** (SpatioTemporal Asset Catalog) — an open standard for geospatial data discovery. One API, one schema, one search across every collection AQUAVIEW indexes.
 
----
+**Base URL:** `https://aquaview-sfeos-1025757962819.us-east1.run.app`
 
-## Table of Contents
-
-1. [Getting Started](#getting-started)
-2. [Discovering Data Sources](#discovering-data-sources)
-3. [Searching for Datasets](#searching-for-datasets)
-4. [Getting Dataset Details](#getting-dataset-details)
-5. [Downloading Dataset Files](#downloading-dataset-files)
-6. [Complete Example: Finding Ocean Glider Data](#complete-example-finding-ocean-glider-data)
+**No authentication required** for read access. You can start exploring immediately.
 
 ---
 
-## Getting Started
+## Table of contents
 
-The Aquaview Data API provides access to oceanographic datasets from multiple sources including:
-- **IOOS** - Integrated Ocean Observing System (gliders, buoys, sensors)
-- **WOD** - World Ocean Database
-- **BCODM** - Biological and Chemical Oceanography Data Management Office
-- **GLOS** - Great Lakes Observing System
-- **NEXRAD** - Weather radar data
-- And more...
-
-**No authentication required** for basic data access! You can start exploring datasets immediately.
+1. [What's in the catalog](#whats-in-the-catalog)
+2. [Endpoints at a glance](#endpoints-at-a-glance)
+3. [Quick start](#quick-start)
+4. [Listing collections](#listing-collections)
+5. [Searching for datasets](#searching-for-datasets)
+6. [Fetching a single item](#fetching-a-single-item)
+7. [Downloading data](#downloading-data)
+8. [Aggregations](#aggregations)
+9. [CQL2 filtering](#cql2-filtering)
+10. [Pagination](#pagination)
+11. [Full glider workflow](#full-glider-workflow)
+12. [Python SDK](#python-sdk)
+13. [MCP server (for AI agents)](#mcp-server-for-ai-agents)
+14. [Support and links](#support-and-links)
 
 ---
 
-## Discovering Data Sources
+## What's in the catalog
 
-Before searching, you might want to see what data sources are available.
+The AQUAVIEW catalog federates **79 collections** spanning:
 
-### Example: List All Available Sources
+- **ERDDAP networks** — IOOS Glider DAC, IOOS Sensors, regional IOOS partners (MARACOOS, NERACOOS, SECOORA, GCOOS, GLOS, CENCOOS, NANOOS, AOOS, PacIOOS, CalOOS, CARICOOS), NOAA Fisheries Science Centers (NEFSC, NWFSC, SEFSC, PIFSC, AFSC), NOAA CoastWatch and PolarWatch, OOI, PMEL, GLERL, UAF, and international networks (EMODnet Physics, CORIOLIS, IFREMER, Marine Institute Ireland, Voice of the Ocean, Salish Sea).
+- **Profile and drifter sources** — World Ocean Database (WOD), Global Argo (GADR), Roemmich-Gilson Argo Climatology, EN4, NOAA Global Drifter Program.
+- **In-situ context** — NDBC buoys, NOS CO-OPS tides and currents, bathymetry surveys, IOOS HF Radar.
+- **Weather, water, and satellite models** — HRRR, GFS, NWM, MRMS, NEXRAD L2/L3, GOES-R, Copernicus DEM.
+- **Satellite STAC catalogs** — Sentinel-1 GRD, Sentinel-2 L1C/L2A, Landsat Collection 2 (L1, L2, L2-SR, L2-ST), NAIP, plus a Microsoft Planetary Computer passthrough.
+- **Other** — NOAA Incident News, Marine Cadastre AIS, Digital Coast, SeaTube, Spray Underwater Glider, Hyperion.
+
+Call `GET /collections` for the live, authoritative list.
+
+---
+
+## Endpoints at a glance
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/collections` | List every collection in the catalog |
+| `GET` | `/collections/{id}` | Detail for one collection |
+| `GET` | `/search` | Search items by keyword / bbox / time / collection / filter |
+| `POST` | `/search` | Same as GET, with a JSON body (recommended for complex filters) |
+| `POST` | `/aggregate` | Counts, frequency, spatial grid distributions |
+| `GET` | `/collections/{id}/items/{itemId}` | Fetch a single STAC item with full metadata and download links |
+
+All responses are JSON. The base URL is constant; nothing else requires auth.
+
+---
+
+## Quick start
 
 ```bash
-curl "https://service.aquaview.org/api/sources"
-```
+BASE="https://aquaview-sfeos-1025757962819.us-east1.run.app"
 
-**Response:**
-```json
-[
-  {
-    "source_id": "BCODM",
-    "source_name": "Biological and Chemical Oceanography Data Management Office (BCO-DMO) ERDDAP"
-  },
-  {
-    "source_id": "GLOS",
-    "source_name": "Great Lakes Observing System ERDDAP"
-  },
-  {
-    "source_id": "WOD",
-    "source_name": "World Ocean Database"
-  },
-  {
-    "source_id": "IOOS",
-    "source_name": "IOOS Glider DAC ERDDAP"
-  }
-]
+# 1. What collections are available?
+curl "$BASE/collections" | jq '.collections[] | .id'
+
+# 2. Find recent IOOS glider deployments
+curl -G "$BASE/search" \
+  --data-urlencode "q=glider" \
+  --data-urlencode "collections=IOOS" \
+  --data-urlencode "datetime=2024-01-01T00:00:00Z/2024-12-31T23:59:59Z" \
+  --data "limit=5" | jq '.features[] | .id'
+
+# 3. Fetch one
+curl "$BASE/collections/IOOS/items/unit_1190-20241218T1433-delayed" | jq '.assets | keys'
 ```
 
 ---
 
-## Searching for Datasets
-
-The search endpoint is your primary tool for finding datasets. You can search by:
-- **Text keywords** (e.g., "temperature", "glider", "buoy")
-- **Geographic location** (bounding box or radius from a point)
-- **Time range** (start and end dates)
-- **Variables** (e.g., "temperature", "salinity")
-- **Data source** (e.g., "IOOS", "WOD")
-- **Platform type** (e.g., "moored_buoy", "glider")
-- **Institution**
-
-### Example 1: Simple Text Search
-
-Find datasets related to ocean gliders:
+## Listing collections
 
 ```bash
-curl "https://service.aquaview.org/api/search?q=glider&size=5"
+GET /collections
 ```
 
-**Key Parameters:**
-- `q` - Text search query
-- `size` - Number of results (1-2500, default: 75)
+Returns a `collections` array. Each entry has an `id`, `title`, `description`, spatial and temporal extent, and keywords.
 
-**Response snippet:**
+```python
+import requests
+BASE = "https://aquaview-sfeos-1025757962819.us-east1.run.app"
+cols = requests.get(f"{BASE}/collections").json()["collections"]
+for c in cols:
+    print(c["id"], "—", c["title"])
+```
+
+Use the collection `id` as the value of the `collections` parameter on `/search`, or as the `{id}` segment when fetching an item.
+
+---
+
+## Searching for datasets
+
+```bash
+GET  /search?<params>
+POST /search           # body is JSON, same keys
+```
+
+### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `q` | string | Free-text search across `title`, `description`, and `aquaview:keywords`. Case-insensitive, OR across terms. |
+| `bbox` | string | `west,south,east,north` in decimal degrees. Example: `-98,24,-80,31` (Gulf of Mexico). |
+| `datetime` | string | **Full RFC 3339 timestamps required** — bare dates like `2024-01-01` are rejected. Use an instant (`2024-06-15T00:00:00Z`), closed range (`2024-01-01T00:00:00Z/2024-12-31T23:59:59Z`), or open-ended (`../2024-12-31T23:59:59Z`, `2024-01-01T00:00:00Z/..`). |
+| `collections` | string | Comma-separated collection IDs. Example: `IOOS,WOD,NDBC`. |
+| `filter` | string or JSON | CQL2 expression. See [CQL2 filtering](#cql2-filtering). |
+| `filter-lang` | string | `cql2-text` (default) or `cql2-json`. Required when passing a JSON filter through `GET`. |
+| `limit` | int | Page size, 1–100. Default 10. |
+| `token` | string | Pagination token from a previous response's `next` link. |
+| `sortby` | string | `+field` (ascending) or `-field` (descending). |
+| `fields` | string | Comma-separated field selectors to trim response payload. |
+
+### Response shape
+
 ```json
 {
-  "total": 1234,
-  "data": [
+  "type": "FeatureCollection",
+  "numberMatched": 4500,
+  "numberReturned": 5,
+  "features": [
     {
-      "dataset_id": "whoi_406-20160902T1700",
-      "source_adapter": "IOOS",
-      "title": "whoi_406-20160902T1700",
-      "summary": "Slocum glider dataset gathered as part of the TEMPESTS experiment",
-      "location": {
-        "lat": 40.6889,
-        "lon": -71.1126
+      "type": "Feature",
+      "id": "unit_1190-20241218T1433-delayed",
+      "collection": "IOOS",
+      "geometry": { "type": "Polygon", "coordinates": [...] },
+      "bbox": [-71.40, 40.91, -70.69, 41.33],
+      "properties": {
+        "title": "unit_1190-20241218T1433-delayed",
+        "description": "JASCO OceanObserver hydrophone attached to a glider…",
+        "start_datetime": "2024-12-18T14:35:47Z",
+        "end_datetime": "2025-01-06T15:49:31Z",
+        "aquaview:institution": "Rutgers University",
+        "aquaview:variables": [{"name": "temperature", ...}, ...],
+        "aquaview:keywords": ["glider", "salinity", "oxygen", ...]
       },
-      "time_coverage_start": "2016-09-02T17:05:38Z",
-      "time_coverage_end": "2016-09-20T13:32:33Z",
-      "variables": ["trajectory", "wmo_id", "profile_id", "time", "latitude", "longitude", "depth", "conductivity", "temperature", "salinity_qc"],
-      "platform_type": "Slocum Glider",
-      "institution": "Woods Hole Oceanographic Institution"
+      "assets": {
+        "csv":  { "href": "https://gliders.ioos.us/erddap/...csv",  "type": "text/csv" },
+        "nc":   { "href": "https://gliders.ioos.us/erddap/...nc",   "type": "application/x-netcdf" },
+        "json": { "href": "https://gliders.ioos.us/erddap/...json", "type": "application/json" }
+      },
+      "links": [...]
     }
   ],
-  "next_cursor": "eyJ..."
-}
-```
-
-### Example 2: Search by Geographic Location
-
-Find datasets near Cape Cod, Massachusetts (latitude 41.7, longitude -70.2):
-
-```bash
-curl "https://service.aquaview.org/api/search?location=41.7,-70.2&radius=50km&size=10"
-```
-
-**Key Parameters:**
-- `location` - Center point as `lat,lon`
-- `radius` - Search radius with units (`50km`, `31mi`, `5000m`, etc.)
-
-**Supported radius units:** `km`, `mi`, `m`, `yd`, `ft`, `in`, `cm`, `mm`, `nmi`
-
-### Example 3: Search by Bounding Box
-
-Find datasets in a rectangular region (New York Harbor area):
-
-```bash
-curl "https://service.aquaview.org/api/search?bbox=-74.1,40.5,-73.9,40.7&size=10"
-```
-
-**Bounding Box Format:** `lon_min,lat_min,lon_max,lat_max`
-
-### Example 4: Search by Time Range
-
-Find datasets from a specific time period:
-
-```bash
-curl "https://service.aquaview.org/api/search?t0=2020-01-01T00:00:00Z&t1=2020-12-31T23:59:59Z&size=10"
-```
-
-**Time Format:** ISO 8601 format (e.g., `2020-01-01T00:00:00Z`)
-
-### Example 5: Search by Variables
-
-Find datasets that contain temperature and salinity measurements:
-
-```bash
-curl "https://service.aquaview.org/api/search?variables=temperature,salinity&size=10"
-```
-
-### Example 6: Combined Search
-
-Combine multiple filters to find exactly what you need:
-
-```bash
-curl "https://service.aquaview.org/api/search?q=glider&location=40.7,-71.1&radius=100km&variables=temperature,salinity&t0=2016-01-01T00:00:00Z&t1=2017-12-31T23:59:59Z&size=5"
-```
-
-This searches for:
-- Glider datasets
-- Within 100km of coordinates 40.7°N, 71.1°W
-- Containing temperature and salinity variables
-- From 2016-2017
-
-### Pagination
-
-For large result sets, use cursor-based pagination:
-
-```bash
-# First page
-curl "https://service.aquaview.org/api/search?q=temperature&size=10"
-
-# Next page (use cursor from previous response)
-curl "https://service.aquaview.org/api/search?q=temperature&size=10&cursor=eyJ..."
-```
-
-**Pagination Parameters:**
-- `cursor` - Pagination token from previous response (`next_cursor` field)
-- `pit` - Point-in-time ID for consistent pagination (use same `pit` for all pages)
-
----
-
-## Getting Dataset Details
-
-Once you've found a dataset, get detailed information including citation, variables, and provenance.
-
-### Example: Get Dataset Details
-
-```bash
-curl "https://service.aquaview.org/api/datasets/IOOS/whoi_406-20160902T1700"
-```
-
-**URL Format:** `/api/datasets/{source}/{dataset_id}`
-
-**Response:**
-```json
-{
-  "dataset_id": "whoi_406-20160902T1700",
-  "source": "IOOS",
-  "source_adapter": "IOOS",
-  "title": "whoi_406-20160902T1700",
-  "summary": "Slocum glider dataset gathered as part of the TEMPESTS experiment",
-  "institution": "Woods Hole Oceanographic Institution",
-  "cdm_data_type": "TrajectoryProfile",
-  "platform_type": "Slocum Glider",
-  "citation": {
-    "title": "whoi_406-20160902T1700",
-    "creator_name": "Robert Todd",
-    "author": "Robert Todd",
-    "publisher": "John Kerfoot",
-    "institution": "Woods Hole Oceanographic Institution",
-    "publication_date": "2016-09-09T22:06:05Z",
-    "date_created": "2016-09-09T22:06:05Z",
-    "access_date": "2025-10-10",
-    "license": "Public Domain - U.S. Government Work",
-    "contributors": ["Robert Todd", "Larry George", "Patrick Deane"],
-    "funding_sources": ["IOOS", "NOAA", "U.S. Department of Commerce"],
-    "source_url": "https://gliders.ioos.us/erddap",
-    "dataset_url": "https://gliders.ioos.us/erddap/info/whoi_406-20160902T1700/index.html"
-  },
-  "data_source": {
-    "api_endpoint": "https://gliders.ioos.us/erddap/info/whoi_406-20160902T1700/index.json",
-    "source_name": "IOOS Glider DAC ERDDAP",
-    "source_id": "IOOS"
-  },
-  "geojson_center": {
-    "type": "Point",
-    "coordinates": [-71.1126, 40.6889]
-  },
-  "geojson_polygon": [
-    [-71.5498, 40.2578],
-    [-70.6754, 40.2578],
-    [-70.6754, 41.1200],
-    [-71.5498, 41.1200],
-    [-71.5498, 40.2578]
-  ],
-  "time_coverage_start": "2016-09-02T17:05:38Z",
-  "time_coverage_end": "2016-09-20T13:32:33Z",
-  "variables": [
-    "trajectory",
-    "wmo_id",
-    "profile_id",
-    "time",
-    "latitude",
-    "longitude",
-    "depth",
-    "conductivity",
-    "temperature",
-    "salinity_qc"
-  ],
-  "keywords": [
-    "glider",
-    "slocum",
-    "ocean temperature",
-    "salinity",
-    "density",
-    "underwater glider"
+  "links": [
+    { "rel": "next", "href": "https://.../search?...&token=...", "method": "GET" }
   ]
 }
 ```
 
-**Key Information in Response:**
-- **Citation** - Proper attribution information
-- **Variables** - Available data variables
-- **Time Coverage** - Start and end times
-- **Geographic Coverage** - Center point and bounding polygon
-- **Data Source** - Original source and API endpoint
+Key fields:
+- `id` + `collection` — the pair you use to fetch full details.
+- `bbox` — the spatial footprint of the item. Pass it to subsequent `/search` calls to find co-located data from other collections.
+- `properties.start_datetime` / `end_datetime` — temporal coverage of the *observations* (not the catalog record).
+- `properties.aquaview:*` — AQUAVIEW-extension metadata: institution, variables, keywords, etc.
+- `assets` — direct download URLs in every format the source provides. See [Downloading data](#downloading-data).
 
 ---
 
-## Downloading Dataset Files
-
-Once you have a dataset ID, get a list of available file formats and download URLs.
-
-### Example: Get Available Files
+## Fetching a single item
 
 ```bash
-curl "https://service.aquaview.org/api/datasets/IOOS/whoi_406-20160902T1700/files"
+GET /collections/{collection}/items/{itemId}
 ```
 
-**Response:**
-```json
-[
-  {
-    "path": "tabledap/whoi_406-20160902T1700.nc",
-    "download_url": "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.nc",
-    "title": "Download a flat, table-like, NetCDF-3 binary file with COARDS/CF/ACDD metadata. (Tabledap)"
-  },
-  {
-    "path": "tabledap/whoi_406-20160902T1700.csv",
-    "download_url": "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.csv",
-    "title": "Download a ISO-8859-1 comma-separated text table (line 1: names; line 2: units; ISO 8601 times). (Tabledap)"
-  },
-  {
-    "path": "tabledap/whoi_406-20160902T1700.json",
-    "download_url": "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.json",
-    "title": "View a table-like UTF-8 JSON file (missing value = 'null'; times are ISO 8601 strings). (Tabledap)"
-  },
-  {
-    "path": "tabledap/whoi_406-20160902T1700.mat",
-    "download_url": "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.mat",
-    "title": "Download a MATLAB binary file. (Tabledap)"
-  },
-  {
-    "path": "tabledap/whoi_406-20160902T1700.parquet",
-    "download_url": "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.parquet",
-    "title": "Download as a parquet file. Metadata contains column names and units. (Tabledap)"
-  }
-]
-```
-
-### Available File Formats
-
-- **NetCDF (.nc)** - Standard oceanographic data format (recommended for scientific analysis)
-- **CSV (.csv)** - Comma-separated values (easy to import into Excel, Python pandas, R)
-- **JSON (.json)** - JSON format (good for web applications)
-- **MATLAB (.mat)** - MATLAB binary format
-- **Parquet (.parquet)** - Columnar storage format (efficient for large datasets)
-
-### Downloading Files
-
-Use the `download_url` from the response:
-
-```bash
-# Download as CSV
-curl -O "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.csv"
-
-# Download as NetCDF
-curl -O "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.nc"
-```
-
----
-
-## Complete Example: Finding Ocean Glider Data
-
-Let's walk through a complete workflow to find and download ocean glider data from the Massachusetts Bay area.
-
-### Step 1: Search for Glider Data Near Massachusetts Bay
-
-```bash
-curl "https://service.aquaview.org/api/search?q=glider&location=42.3,-70.5&radius=100km&size=5"
-```
-
-This searches for glider datasets within 100km of Massachusetts Bay (approximately 42.3°N, 70.5°W).
-
-**Expected Result:** You'll get a list of glider datasets with their basic information.
-
-### Step 2: Choose a Dataset and Get Details
-
-From the search results, pick a dataset. Let's use `whoi_406-20160902T1700` from the IOOS source:
-
-```bash
-curl "https://service.aquaview.org/api/datasets/IOOS/whoi_406-20160902T1700"
-```
-
-**What You'll Learn:**
-- Full citation information for your research
-- Available variables (temperature, salinity, depth, etc.)
-- Time coverage (when the data was collected)
-- Geographic coverage (where the glider traveled)
-- Institution and contributors
-
-### Step 3: Get Available File Formats
-
-```bash
-curl "https://service.aquaview.org/api/datasets/IOOS/whoi_406-20160902T1700/files"
-```
-
-**What You'll Get:**
-- List of all available file formats
-- Direct download URLs for each format
-
-### Step 4: Download the Data
-
-Choose your preferred format. For Python analysis, CSV is convenient:
-
-```bash
-curl -O "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.csv"
-```
-
-Or for scientific analysis, use NetCDF:
-
-```bash
-curl -O "https://gliders.ioos.us/erddap/tabledap/whoi_406-20160902T1700.nc"
-```
-
-### Step 5: Analyze the Data (Python Example)
-
-Once downloaded, you can analyze the data:
+Returns the full STAC Feature with complete `properties` and `assets`. Use this when you've identified an item via `/search` and want everything about it.
 
 ```python
-import pandas as pd
-import matplotlib.pyplot as plt
+item = requests.get(
+    f"{BASE}/collections/IOOS/items/unit_1190-20241218T1433-delayed"
+).json()
 
-# Load CSV data
-df = pd.read_csv('whoi_406-20160902T1700.csv', skiprows=[1])
-
-# Convert time to datetime
-df['time'] = pd.to_datetime(df['time'])
-
-# Plot temperature vs depth
-plt.figure(figsize=(10, 6))
-plt.scatter(df['temperature'], df['depth'], c=df['time'], cmap='viridis')
-plt.colorbar(label='Time')
-plt.xlabel('Temperature (°C)')
-plt.ylabel('Depth (m)')
-plt.title('Glider Temperature Profile')
-plt.gca().invert_yaxis()  # Depth increases downward
-plt.show()
+print(item["properties"]["aquaview:institution"])  # Rutgers University
+print(list(item["assets"].keys()))                 # ['csv', 'nc', 'json', ...]
 ```
 
 ---
 
-## Tips & Best Practices
+## Downloading data
 
-### 1. Start Broad, Then Narrow Down
-Begin with a simple text search, then add geographic and temporal filters to refine results.
+Every item ships with an `assets` dictionary. Pick the format you want and hit its `href`:
 
-### 2. Use Appropriate Search Radius
-- **Local studies:** 10-50 km
-- **Regional studies:** 50-200 km
-- **Large-scale studies:** 200+ km or use bounding box
-
-### 3. Check Time Coverage
-Always verify the time coverage matches your research needs. Some datasets span years, others just days.
-
-### 4. Review Variables
-Make sure the dataset contains the variables you need before downloading large files.
-
-### 5. Cite Properly
-Use the citation information from the dataset details for proper attribution in your research.
-
-### 6. File Format Selection
-- **CSV** - Quick analysis, small datasets, Excel compatibility
-- **NetCDF** - Scientific analysis, preserves metadata, standard oceanographic format
-- **Parquet** - Large datasets, efficient storage
-- **JSON** - Web applications, API integration
-
-### 7. Handle Pagination
-For large searches, use `cursor` and `pit` parameters to paginate through results consistently.
-
----
-
-## Common Use Cases
-
-### Finding Buoy Data
-```bash
-curl "https://service.aquaview.org/api/search?platform_type=moored_buoy&location=40.7,-74.0&radius=50km"
+```python
+csv_url = item["assets"]["csv"]["href"]
+csv_text = requests.get(csv_url).text
 ```
 
-### Finding Temperature Data in a Time Range
-```bash
-curl "https://service.aquaview.org/api/search?variables=temperature&t0=2020-01-01T00:00:00Z&t1=2020-12-31T23:59:59Z"
-```
+Asset URLs point directly at the source server (e.g., `gliders.ioos.us/erddap/...`, `ncei.noaa.gov/...`, Planetary Computer), so you can stream, subset, or pipe them into existing tools.
 
-### Finding Data from a Specific Source
-```bash
-curl "https://service.aquaview.org/api/search?source=WOD&size=20"
-```
+### Typical asset keys
 
-### Finding Data in a Specific Region (Bounding Box)
-```bash
-curl "https://service.aquaview.org/api/search?bbox=-75,40,-70,45&size=20"
+| Key(s) | Format |
+|---|---|
+| `csv`, `csvp`, `csv0` | CSV (raw / with units row / no header) |
+| `tsv`, `tsvp`, `tsv0` | Tab-separated variants |
+| `nc`, `ncCF`, `ncCFMA` | NetCDF (flat, CF, multidimensional) |
+| `parquet`, `parquetWMeta` | Parquet (with optional metadata columns) |
+| `json`, `geoJson`, `jsonlCSV`, `jsonlKVP` | JSON variants |
+| `kml` | Google Earth / GIS |
+| `mat` | MATLAB |
+| `png`, `smallPng`, `largePng`, `pdf` | Quick visualizations |
+| `iso19115`, `fgdc` | Metadata-only documents |
+| `dods`, `das`, `dds` | OPeNDAP endpoints (where supported) |
+
+Not every collection ships every format. Inspect the `assets` keys on each item.
+
+### ERDDAP subsetting
+
+For ERDDAP-backed items (IOOS DAC, IOOS Sensors, regional networks, etc.), you can append ERDDAP query syntax to the asset URL to subset server-side:
+
+```python
+url = item["assets"]["csv"]["href"]
+# Pull only time, depth, temperature, limit 500 rows
+df = pd.read_csv(url + "?time,depth,temperature&orderByLimit(\"500\")", skiprows=[1])
 ```
 
 ---
 
-## Error Handling
+## Aggregations
 
-### Dataset Not Found (404)
+Profile the catalog before downloading. Useful for "how many items match my filter?", "how are they distributed across collections?", etc.
+
+```bash
+POST /aggregate
+```
+
+Body:
 ```json
 {
-  "status_code": 404,
-  "detail": "Dataset not found: invalid_dataset_id"
+  "collections": ["WOD"],
+  "aggregations": ["total_count", "collection_frequency"]
 }
 ```
-**Solution:** Verify the `source` and `dataset_id` are correct.
 
-### Bad Request (400)
+Available aggregation types:
+
+| Type | What you get |
+|---|---|
+| `total_count` | Total matching items |
+| `collection_frequency` | Buckets by collection |
+| `datetime_min` / `datetime_max` | Earliest / latest datetime |
+| `geometry_geohash_grid_frequency` | Spatial distribution at geohash precision |
+| `geometry_geotile_grid_frequency` | Spatial distribution at map tile precision |
+
+### Known limitations
+
+A few aggregation behaviors are still being hardened. As of this writing:
+- `q` (free text) is **not honored** by `/aggregate` — filter via `collections` or a CQL2 `filter` instead.
+- `datetime_frequency` is **not yet populated** reliably.
+
+For these cases, paginate `/search` and aggregate client-side.
+
+---
+
+## CQL2 filtering
+
+CQL2 lets you filter on specific properties beyond keyword / bbox / time. AQUAVIEW supports both CQL2-text (URL-friendly, simple) and CQL2-JSON (more expressive, recommended for `AND`/`OR` chains).
+
+### CQL2-text (default)
+
+```bash
+curl -G "$BASE/search" \
+  --data-urlencode "filter=collection = 'NDBC'" \
+  --data "limit=5"
+```
+
+### CQL2-JSON via POST
+
+```bash
+curl "$BASE/search" -X POST -H "Content-Type: application/json" -d '{
+  "filter-lang": "cql2-json",
+  "filter": {
+    "op": "and",
+    "args": [
+      {"op": "like", "args": [{"property": "aquaview:institution"}, "%WHOI%"]},
+      {"op": "like", "args": [{"property": "aquaview:keywords"},   "%glider%"]}
+    ]
+  },
+  "limit": 5
+}'
+```
+
+### CQL2-JSON via GET
+
+Pass `filter-lang=cql2-json` explicitly, or the API will try to parse the JSON as CQL2-text:
+
+```bash
+curl -G "$BASE/search" \
+  --data-urlencode 'filter={"op":"=","args":[{"property":"collection"},"NDBC"]}' \
+  --data 'filter-lang=cql2-json' \
+  --data 'limit=1'
+```
+
+### Operators
+
+| Operator | Meaning |
+|---|---|
+| `=`, `<>` | Equal, not equal |
+| `<`, `>`, `<=`, `>=` | Numeric / temporal comparison |
+| `like` | Pattern match (`%` wildcard) |
+| `between` | Range check |
+| `in` | Set membership |
+| `and`, `or`, `not` | Boolean composition |
+
+### Common property paths
+
+- `collection` — the collection ID
+- `properties.start_datetime` / `properties.end_datetime`
+- `properties.aquaview:institution`
+- `properties.aquaview:keywords` (array of strings; use `like` with `%term%`)
+- `properties.title`, `properties.description`
+
+---
+
+## Pagination
+
+When more items exist than your `limit`, the response includes a `next` link in the top-level `links` array:
+
 ```json
 {
-  "status_code": 400,
-  "detail": "Bad Request",
-  "extra": {}
+  "links": [
+    {
+      "rel": "next",
+      "method": "GET",
+      "href": "https://.../search?q=glider&limit=10&token=WzE3MTA0NjA4MDAwMDAsIjEwNzU2I..."
+    }
+  ]
 }
 ```
-**Solution:** Check your query parameters (e.g., date format, bounding box format).
 
-### Unknown Source (404)
-```json
-{
-  "status_code": 404,
-  "detail": "Unknown source: INVALID_SOURCE"
-}
+Either follow the link directly, or pull the `token` query parameter and pass it back:
+
+```python
+def all_pages(params):
+    while True:
+        r = requests.get(f"{BASE}/search", params=params).json()
+        yield from r["features"]
+        nxt = next((l for l in r.get("links", []) if l["rel"] == "next"), None)
+        if not nxt:
+            return
+        # Extract token from next href
+        from urllib.parse import urlparse, parse_qs
+        params["token"] = parse_qs(urlparse(nxt["href"]).query)["token"][0]
 ```
-**Solution:** Use `/api/sources` to get valid source IDs.
 
 ---
 
-## Python Example Script
+## Full glider workflow
 
-A complete Python example script (`example_usage.py`) is included in this guide. It demonstrates the full workflow:
+A complete worked example lives in [`example_usage.py`](./example_usage.py). It walks through:
 
-1. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+1. List the collections that index glider data.
+2. Find Slocum glider deployments on the US East Coast, late 2024.
+3. Pick a deployment, fetch its full metadata.
+4. List available download formats.
+5. Pull a CSV slice (time, depth, temperature) via ERDDAP subsetting.
 
-2. **Run the example:**
-   ```bash
-   python3 example_usage.py
-   ```
-
-The script will:
-- List available data sources
-- Search for glider data near Massachusetts Bay
-- Get detailed information about a dataset
-- List available file formats and download URLs
-
-You can modify the script to search for different types of data or use it as a starting point for your own projects.
+Run it:
+```bash
+pip install -r requirements.txt
+python example_usage.py
+```
 
 ---
 
-## Next Steps
+## Python SDK
 
-- Explore the interactive Swagger documentation: https://service.aquaview.org/schema/swagger#/API
-- Check out the full API reference: See `API_GUIDE.md`
-- Run the Python example script: `python3 example_usage.py`
-- For programmatic access, consider creating an API key (requires account)
+Prefer typed bindings over raw HTTP? `pip install aquaview` provides a thin client around the STAC API:
+
+```python
+from aquaview import Client
+
+client = Client()  # defaults to the production base URL
+hits = client.search(
+    q="glider",
+    collections=["IOOS"],
+    datetime=("2024-08-01", "2024-11-30"),
+    limit=5,
+)
+for item in hits:
+    print(item.id, item.assets["csv"].href)
+```
+
+Source: <https://github.com/AQUAVIEW-DAH/aquaview-py>
 
 ---
 
-## Additional Resources
+## MCP server (for AI agents)
 
-- **API Status:** `GET /status` - Check API health and available adapters
-- **API Root:** `GET /` - Welcome endpoint with documentation links
+AQUAVIEW also exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so AI agents (Claude, Cursor, your own) can call the catalog directly in natural language.
 
-Happy data exploring! 🌊
+Remote endpoints:
+- `https://mcp.aquaview.org/mcp` — streamable HTTP (recommended)
+- `https://mcp.aquaview.org/sse` — legacy SSE
 
+Four tools: `search_datasets`, `get_item`, `list_collections`, `aggregate` — each maps to its REST counterpart. Source: <https://github.com/AQUAVIEW-DAH/aquaview-mcp>
+
+---
+
+## Support and links
+
+- **Platform:** <https://aquaview.org>
+- **Blog and updates:** <https://aquaview.org/blog>
+- **WOD Chat (natural-language WOD interface):** <https://aquaview.org/chat>
+- **All AQUAVIEW repos:** <https://github.com/AQUAVIEW-DAH>
+- **Issues with this guide:** file in this repo
+
+Last updated: May 2026 (STAC API).
