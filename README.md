@@ -4,7 +4,7 @@ A practical guide to discovering and downloading oceanographic, satellite, model
 
 The AQUAVIEW catalog is exposed as a **STAC API** (SpatioTemporal Asset Catalog) — an open standard for geospatial data discovery. One API, one schema, one search across every collection AQUAVIEW indexes.
 
-**Base URL:** `https://aquaview-sfeos-1025757962819.us-east1.run.app`
+**Base URL:** `https://api.aquaview.org`
 
 **No authentication required** for read access. You can start exploring immediately.
 
@@ -62,7 +62,7 @@ All responses are JSON. The base URL is constant; nothing else requires auth.
 ## Quick start
 
 ```bash
-BASE="https://aquaview-sfeos-1025757962819.us-east1.run.app"
+BASE="https://api.aquaview.org"
 
 # 1. What collections are available?
 curl "$BASE/collections" | jq '.collections[] | .id'
@@ -90,7 +90,7 @@ Returns a `collections` array. Each entry has an `id`, `title`, `description`, s
 
 ```python
 import requests
-BASE = "https://aquaview-sfeos-1025757962819.us-east1.run.app"
+BASE = "https://api.aquaview.org"
 cols = requests.get(f"{BASE}/collections").json()["collections"]
 for c in cols:
     print(c["id"], "—", c["title"])

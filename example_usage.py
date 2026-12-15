@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-BASE = "https://aquaview-sfeos-1025757962819.us-east1.run.app"
+BASE = "https://api.aquaview.org"
 TIMEOUT = 30
 
 
