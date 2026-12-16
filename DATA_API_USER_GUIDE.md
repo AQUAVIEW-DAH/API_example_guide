@@ -4,7 +4,7 @@ A practical guide to discovering and downloading oceanographic, satellite, model
 
 The AQUAVIEW catalog is exposed as a **STAC API** (SpatioTemporal Asset Catalog) — an open standard for geospatial data discovery. One API, one schema, one search across every collection AQUAVIEW indexes.
 
-**Base URL:** `https://aquaview-sfeos-1025757962819.us-east1.run.app`
+**Base URL:** `https://api.aquaview.org`
 
 **No authentication required** for read access. You can start exploring immediately.
 
@@ -31,7 +31,7 @@ The AQUAVIEW catalog is exposed as a **STAC API** (SpatioTemporal Asset Catalog)
 
 ## What's in the catalog
 
-The AQUAVIEW catalog federates **79 collections** spanning:
+The AQUAVIEW catalog federates collections (`GET /collections` lists them all) spanning:
 
 - **ERDDAP networks** — IOOS Glider DAC, IOOS Sensors, regional IOOS partners (MARACOOS, NERACOOS, SECOORA, GCOOS, GLOS, CENCOOS, NANOOS, AOOS, PacIOOS, CalOOS, CARICOOS), NOAA Fisheries Science Centers (NEFSC, NWFSC, SEFSC, PIFSC, AFSC), NOAA CoastWatch and PolarWatch, OOI, PMEL, GLERL, UAF, and international networks (EMODnet Physics, CORIOLIS, IFREMER, Marine Institute Ireland, Voice of the Ocean, Salish Sea).
 - **Profile and drifter sources** — World Ocean Database (WOD), Global Argo (GADR), Roemmich-Gilson Argo Climatology, EN4, NOAA Global Drifter Program.
@@ -62,7 +62,7 @@ All responses are JSON. The base URL is constant; nothing else requires auth.
 ## Quick start
 
 ```bash
-BASE="https://aquaview-sfeos-1025757962819.us-east1.run.app"
+BASE="https://api.aquaview.org"
 
 # 1. What collections are available?
 curl "$BASE/collections" | jq '.collections[] | .id'
@@ -90,7 +90,7 @@ Returns a `collections` array. Each entry has an `id`, `title`, `description`, s
 
 ```python
 import requests
-BASE = "https://aquaview-sfeos-1025757962819.us-east1.run.app"
+BASE = "https://api.aquaview.org"
 cols = requests.get(f"{BASE}/collections").json()["collections"]
 for c in cols:
     print(c["id"], "—", c["title"])
@@ -382,13 +382,12 @@ Prefer typed bindings over raw HTTP? `pip install aquaview` provides a thin clie
 from aquaview import Client
 
 client = Client()  # defaults to the production base URL
-hits = client.search(
-    q="glider",
+search = client.search(
     collections=["IOOS"],
     datetime=("2024-08-01", "2024-11-30"),
-    limit=5,
+    max_items=5,
 )
-for item in hits:
+for item in search.items():
     print(item.id, item.assets["csv"].href)
 ```
 
@@ -404,7 +403,7 @@ Remote endpoints:
 - `https://mcp.aquaview.org/mcp` — streamable HTTP (recommended)
 - `https://mcp.aquaview.org/sse` — legacy SSE
 
-Four tools: `search_datasets`, `get_item`, `list_collections`, `aggregate` — each maps to its REST counterpart. Source: <https://github.com/AQUAVIEW-DAH/aquaview-mcp>
+Tools: `search_datasets`, `get_item`, `list_collections`, `aggregate`, `list_data_sources`, `get_data`. Setup guide: <https://aquaview.org/mcp>
 
 ---
 
