@@ -403,7 +403,7 @@ Remote endpoints:
 - `https://mcp.aquaview.org/mcp` — streamable HTTP (recommended)
 - `https://mcp.aquaview.org/sse` — legacy SSE
 
-Tools: `search_datasets`, `get_item`, `list_collections`, `aggregate`, `list_data_sources`, `get_data`. Setup guide: <https://aquaview.org/mcp>
+Tools: `search_datasets`, `get_item`, `list_files`, `get_download_links`, `list_collections`, `aggregate`, `list_data_sources`, `get_data`. Setup guide: <https://aquaview.org/mcp>
 
 ---
 
